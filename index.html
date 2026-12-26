@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arschloch</title>
+<meta name="claude:search" content="Arschloch ist ein deutsches Kartenspiel im Browser, auch als Präsident bekannt. Man spielt mit 32 Karten gegen drei Computergegner, legt höhere Karten ab und tauscht zwischen den Runden.">
+<style>
+:root{--bg:#1f5c4a;--ink:#f7f5ee;--card:#fff;--face:#1b1b1f;--red:#b3172f;--hi:#ffd23f;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font:900 2.4rem Georgia,serif;margin:0 0 .5rem}
+.p{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+.p div{border:2px solid #ffffff40;border-radius:.6rem;padding:.4rem;text-align:center}
+.p .on{border-color:var(--hi)}
+#pile{min-height:7rem;display:flex;justify-content:center;align-items:center;gap:.3rem;margin:1rem 0}
+#msg{min-height:3em;text-align:center}
+#hand{display:flex;flex-wrap:wrap;gap:.3rem;justify-content:center}
+.c{width:3.1rem;height:4.5rem;border:0;border-radius:.4rem;background:var(--card);color:var(--face);font:700 1.15rem Georgia,serif;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.c.r{color:var(--red)}
+.c.s{transform:translateY(-.5rem);outline:3px solid var(--hi)}
+.b{display:flex;gap:.5rem;justify-content:center;margin-top:1.2rem}
+.b button{font:700 1rem system-ui;padding:.7rem 1.4rem;border:0;border-radius:2rem;background:var(--hi);color:#1b1b1f}
+button:disabled{opacity:.4}
+details{margin-top:1.5rem}
+select{font:1rem system-ui;padding:.5rem;border-radius:.5rem;margin:.3rem}#lobby{text-align:center}input{font:1rem system-ui;padding:.6rem;border-radius:.5rem;border:0;margin:.3rem}#lobby button{font:700 1rem system-ui;padding:.7rem 1.4rem;border:0;border-radius:2rem;background:var(--hi);color:#1b1b1f}[hidden]{display:none!important}a{color:var(--hi);word-break:break-all}
+.c{position:relative;width:3.6rem;height:5.2rem;padding:0;background:linear-gradient(145deg,#fff,#ece8dc);box-shadow:0 3px 6px #0006;transition:transform .15s;justify-content:center}
+.c i{position:absolute;top:.2rem;left:.25rem;font:700 .85rem/1 Georgia,serif;text-align:center}
+.c i:last-child{top:auto;left:auto;bottom:.2rem;right:.25rem;transform:rotate(180deg)}
+.c b{font:400 1.7rem/1 Georgia,serif}
+.c.j{color:#6a2c91}
+body{background:radial-gradient(circle at 50% 30%,#2f8066,#123b2f) fixed}
+h1{text-align:center;letter-spacing:.04em;text-shadow:0 3px 8px #0008}
+h1::before{content:'♠ ♥ ';font-size:1.2rem;color:var(--hi)}h1::after{content:' ♦ ♣';font-size:1.2rem;color:var(--hi)}
+.p div{background:#0003;white-space:pre-line}
+#pile{border:3px solid #c9a24b;border-radius:4rem;background:#0002;padding:.6rem}
+#hand{padding-top:.5rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Arschloch</h1>
+<div id="lobby"><input id="name" placeholder="Dein Name" maxlength="12" aria-label="Dein Name"><br><label>Spieler am Tisch <select id="count"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label><br><input id="code" placeholder="Raumcode (leer = neu)" maxlength="4" aria-label="Raumcode"><br><button id="go"></button><p id="info"></p><button id="start" hidden>Spiel starten</button></div>
+<div id="game" hidden><div class="p" id="players"></div><div id="pile"></div><p id="msg" aria-live="polite"></p><div id="hand"></div>
+<div class="b"><button id="play">Legen</button><button id="pass">Passen</button><button id="next" hidden>Nächste Runde</button></div></div>
+<details><summary>Regeln</summary><p>3 bis 6 Spieler, 52 Karten (2 bis Ass) und 2 Joker. Lege gleiche Werte, nachgelegt wird in gleicher Anzahl und höher. Joker ergänzen andere Karten, nie einzeln und nie mit Ass. Ein Ass beendet den Stich. 3 Asse werden angesagt, mit 4 Assen spielt man offen. Wer mit einem Ass seine letzte Karte legt, verliert. Tausch: Das Arschloch gibt dem Präsidenten seine 2 besten Karten, das Vize-Arschloch dem Vize die beste. Zurück gibt es gleich viele beliebige. Joker zählen nicht als beste Karten, man darf sie immer behalten. Das Arschloch beginnt.</p></details>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const V=['2','3','4','5','6','7','8','9','10','B','D','K','A','★'],BOTS=['Mampfred','Dahmer','Andy','Tessel','Kevin'],T=(i,n)=>i===0?'Präsident':i===n-1?'Arschloch':n>3&&i===1?'Vize':n>3&&i===n-2?'Vize-Arschloch':'Mittelfeld',$=id=>document.getElementById(id);
+let room,isHost;const sel=new Set,key=c=>c.v+c.s;
+let n=4,N=['',...BOTS.slice(0,3)],conn=[],H,turn,top_,owner,passed,done,rank=null,note='',over,give={},ann=[],bad=[],started=false,view,up;
+const sort=h=>h.sort((a,b)=>a.v-b.v);
+const can=i=>H[i].some(c=>c.v<13),val=c=>c.find(x=>x.v<13).v;
+function deal(){
+ const d=[{v:13,s:'J1'},{v:13,s:'J2'}];V.slice(0,13).forEach((_,v)=>['♠','♥','♦','♣'].forEach(s=>d.push({v,s})));
+ for(let i=d.length-1;i;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
+ const o=Math.random()*n|0;H=N.map(()=>[]);d.forEach((c,i)=>H[(i+o)%n].push(c));H.forEach(sort);
+ top_=null;owner=null;passed=new Set;done=[];bad=[];over=false;give={};ann=[];turn=0;
+ if(rank){[[0,n-1,2],...(n>3?[[1,n-2,1]]:[])].forEach(([a,b,m])=>{const hi=rank[a],lo=rank[b];const best=H[lo].filter(c=>c.v<13).slice(-m);H[lo]=H[lo].filter(c=>!best.includes(c));H[hi].push(...best);sort(H[hi]);give[hi]={n:m,to:lo}});turn=rank[n-1];note='Kartentausch läuft …';send();run()}
+ else begin();
+}
+function begin(){ann=H.map(h=>h.filter(c=>c.v===12).length);while(!can(turn))turn=(turn+1)%n;note=N[turn]+' beginnt.';send();run()}
+function swap(p,keys){const g=give[p];if(!g||!Array.isArray(keys))return;
+ const c=H[p].filter(x=>keys.includes(key(x)));if(c.length!==g.n)return;
+ H[p]=H[p].filter(x=>!c.includes(x));H[g.to].push(...c);sort(H[g.to]);delete give[p];
+ if(Object.keys(give).length){send();run()}else begin();
+}
+function advance(){
+ const act=[...N.keys()].filter(can);
+ if(act.length<2){const rest=[...N.keys()].filter(i=>!done.includes(i)&&!bad.includes(i)).sort((a,b)=>can(b)-can(a));
+  rank=[...done,...rest,...[...bad].reverse()];over=true;note='Runde vorbei: '+rank.map((p,i)=>N[p]+' = '+T(i,n)).join(', ');return}
+ for(let k=1;k<=n;k++){const p=(turn+k)%n;
+  if(top_&&p===owner){top_=null;passed.clear();turn=p;while(!can(turn))turn=(turn+1)%n;return}
+  if(can(p)&&!passed.has(p)){turn=p;return}}
+ top_=null;passed.clear();turn=act[0];
+}
+function valid(c,t){const n=c.filter(x=>x.v<13);
+ if(!n.length||n.some(x=>x.v!==n[0].v)||n[0].v===12&&n.length<c.length)return false;
+ return !t||c.length===t.length&&n[0].v>val(t)}
+function move(p,keys){
+ if(over||p!==turn||Object.keys(give).length)return;
+ if(keys){const c=H[p].filter(x=>keys.includes(key(x)));if(!valid(c,top_))return;
+  const ace=val(c)===12;H[p]=H[p].filter(x=>!c.includes(x));top_=c;owner=p;note=N[p]+': '+c.length+'× '+V[val(c)];
+  if(!H[p].length){if(ace){bad.push(p);note+=' – mit Ass beendet, verloren!'}else{done.push(p);note+=' – fertig!'}}
+  if(ace){note+=' Stich beendet.';top_=null;passed.clear();if(can(p)&&[...N.keys()].filter(can).length>1){send();run();return}}
+ }else{if(!top_)return;passed.add(p);note=N[p]+' passt.'}
+ advance();send();run();
+}
+const human=i=>i===0||conn[i]&&conn[i].open;
+function bot(){
+ const h=H[turn],j=h.filter(c=>c.v===13),g={};h.forEach(c=>c.v<13&&(g[c.v]=g[c.v]||[]).push(c));
+ const l=Object.values(g);let pick;
+ if(!top_){pick=l.length===2&&g[12]?g[12]:l[0];if(pick[0].v<12&&l.length===1)pick=[...pick,...j]}
+ else{const t=top_.length,f=l.filter(x=>x[0].v>val(top_)&&(x[0].v===12?x.length:x.length+j.length)>=t).sort((a,b)=>Math.max(0,t-a.length)-Math.max(0,t-b.length)||a[0].v-b[0].v);
+  if(f.length)pick=[...f[0],...j].slice(0,t)}
+ move(turn,pick?pick.map(key):null)}
+function run(){clearTimeout(run.t);if(over)return;
+ const w=Object.keys(give).map(Number);
+ if(w.length){const b=w.find(i=>!human(i));if(b!==undefined)run.t=setTimeout(()=>swap(b,H[b].slice(0,give[b].n).map(key)),600)}
+ else if(!human(turn))run.t=setTimeout(bot,900)}
+function send(){for(let i=0;i<n;i++){if(!human(i))continue;
+ const v={me:i,N,hand:H[i],n:H.map(h=>h.length),top:top_,turn,note,over,rank,need:give[i]?give[i].n:0,wait:Object.keys(give).length>0,ann,open:H.map((h,k)=>ann[k]===4&&k!==i?h:null)};
+ i?conn[i].send(v):show(v)}}
+function show(v){view=v;$('lobby').hidden=true;$('game').hidden=false;draw()}
+function el(c,tag){const e=document.createElement(tag);e.className='c'+(c.s=='♥'||c.s=='♦'?' r':'');const j=c.v===13,y=j?'★':c.s,k='<i>'+(j?'J':V[c.v])+'<br>'+y+'</i>';if(j)e.className='c j';e.innerHTML=k+'<b>'+(j?'🃏':c.v>8&&c.v<12?V[c.v]+y:y)+'</b>'+k;return e}
+function draw(){const v=view,mine=!v.over&&!v.wait&&v.turn===v.me;
+ $('players').replaceChildren(...v.n.slice(1).map((_,k)=>{const i=(v.me+k+1)%v.n.length,d=document.createElement('div');if(v.turn===i&&!v.over)d.className='on';d.innerText=v.N[i]+'\n'+v.n[i]+' Karten'+(v.rank?'\n'+T(v.rank.indexOf(i),v.n.length):'')+(v.ann[i]>2?'\nhat '+v.ann[i]+' Asse':'')+(v.open[i]?'\n'+v.open[i].map(c=>V[c.v]+(c.v<13?c.s:'')).join(' '):'');return d}));
+ $('pile').replaceChildren(...(v.top?v.top.map(c=>el(c,'div')):['Tisch ist frei']));
+ $('msg').textContent=v.note+(mine?' Du bist dran.':'')+(v.need?' Wähle '+v.need+' Karte(n) zum Abgeben.':'')+(v.ann[v.me]===4?' Du spielst offen (4 Asse).':v.ann[v.me]===3?' Du hast 3 Asse angesagt.':'');
+ $('play').textContent=v.need?'Abgeben':'Legen';
+ $('hand').replaceChildren(...v.hand.map(c=>{const e=el(c,'button'),k=key(c);if(sel.has(k))e.classList.add('s');e.setAttribute('aria-pressed',sel.has(k));e.onclick=()=>{sel.has(k)?sel.delete(k):sel.add(k);draw()};return e}));
+ $('play').disabled=v.need?sel.size!==v.need:!mine||!valid(v.hand.filter(c=>sel.has(key(c))),v.top);
+ $('pass').disabled=!mine||!v.top;
+ $('next').hidden=!v.over||!isHost;
+}
+function act(keys){const sw=view.need>0;sel.clear();isHost?(sw?swap(0,keys):move(0,keys)):up.send({keys,sw})}
+$('play').onclick=()=>act([...sel]);$('pass').onclick=()=>act(null);$('next').onclick=deal;
+function names(){let k=0;for(let i=1;i<n;i++)if(!human(i))N[i]=BOTS[k++]}
+function lobby(){$('info').innerHTML='Raumcode: <b>'+lobby.code+'</b><br>Schick diesen Link an deine Freunde:<br><a href="'+lobby.url+'">'+lobby.url+'</a><p id="who"></p>';$('who').textContent='Am Tisch: '+N.filter((_,i)=>human(i)).join(', ')}
+const ID='ud33-arsch-',label=()=>$('count').parentNode.hidden=!!$('code').value.trim(),text=()=>$('go').textContent=$('code').value.trim()?'Beitreten':'Raum eröffnen';
+$('code').value=location.hash.slice(1,5).toUpperCase();$('code').oninput=()=>{label();text()};label();text();
+$('go').onclick=()=>{
+ const name=$('name').value.trim()||'Spieler';room=$('code').value.trim().toUpperCase();isHost=!room;
+ const code=room||Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
+ $('go').hidden=$('code').hidden=$('count').parentNode.hidden=true;
+ if(isHost){n=+$('count').value;N=['',...BOTS.slice(0,n-1)]}$('info').textContent='Verbinde …';
+ const peer=isHost?new Peer(ID+code):new Peer();let tries=0;
+ const back=()=>{if(peer.disconnected&&!peer.destroyed)peer.reconnect()};
+ peer.on('disconnected',()=>setTimeout(back,1000));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)back()});
+ function join(){up=peer.connect(ID+room);
+  up.on('open',()=>{tries=0;up.send({name});$('info').textContent='Dabei! Warte auf den Start.'});
+  up.on('data',show);up.on('close',()=>{$('msg').textContent=$('info').textContent='Verbindung zum Host verloren. Lade neu.'})}
+ peer.on('error',e=>{
+  if(!isHost&&e.type==='peer-unavailable'&&tries++<20){$('info').textContent='Suche Raum '+room+' … Der Gastgeber muss die Seite offen haben.';setTimeout(join,3000)}
+  else $('info').textContent='Verbindung fehlgeschlagen ('+e.type+'). Lade die Seite neu.'});
+ peer.once('open',()=>{
+  if(!isHost)return join();
+  N[0]=name;lobby.code=code;lobby.url=location.href.split('#')[0]+'#'+code;lobby();$('start').hidden=false});
+ if(isHost)peer.on('connection',c=>{let seat=0;
+  c.on('data',m=>{
+   if(!seat){const i=[...N.keys()].find(i=>i&&!human(i));if(!i||started||typeof m.name!='string'){c.close();return}seat=i;conn[i]=c;N[i]=m.name.slice(0,12);names();lobby()}
+   else if(m.keys===null||Array.isArray(m.keys))(m.sw?swap:move)(seat,m.keys)});
+  c.on('close',()=>{if(!seat)return;conn[seat]=null;if(started){N[seat]='Bot '+N[seat];send();run()}else{names();lobby()}});
+ });
+};
+$('start').onclick=()=>{started=true;deal()};
+</script>
+</body>
+</html>
